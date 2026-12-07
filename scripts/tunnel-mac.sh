@@ -2,15 +2,44 @@
 # ==============================================================================
 # scripts/tunnel-mac.sh
 # Forwards all showcase dashboards from arch-jhonny to localhost on jao-mac
-# over Tailscale SSH.
+# using standard SSH (your ~/.ssh keys) over Tailscale.
 #
 # Usage (on jao-mac):
-#   bash scripts/tunnel-mac.sh [ssh-host]
+#   bash scripts/tunnel-mac.sh [user@host]
 # ==============================================================================
 
 set -euo pipefail
 
-REMOTE_HOST="${1:-arch-jhonny}"
+resolve_remote_host() {
+    if [ -n "${1:-}" ]; then
+        echo "$1"
+        return 0
+    fi
+
+    local ts_bin=""
+    if command -v tailscale &>/dev/null; then
+        ts_bin="tailscale"
+    elif [ -x "/Applications/Tailscale.app/Contents/MacOS/Tailscale" ]; then
+        ts_bin="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    fi
+
+    if [ -n "$ts_bin" ] && command -v jq &>/dev/null; then
+        local detected
+        detected=$("$ts_bin" status --json 2>/dev/null | jq -r '
+            .Peer // {} | to_entries[] | .value
+            | select((.HostName // "" | ascii_downcase) == "arch-jhonny")
+            | (.DNSName // .TailscaleIPs[0] // empty)
+        ' | head -n1 | sed 's/\.$//' || true)
+        if [ -n "$detected" ]; then
+            echo "$detected"
+            return 0
+        fi
+    fi
+
+    echo "arch-jhonny"
+}
+
+REMOTE_HOST=$(resolve_remote_host "${1:-}")
 
 echo "Opening SSH port-forward tunnel to '${REMOTE_HOST}'..."
 echo "  Argo CD UI:        https://localhost:8080"

@@ -98,6 +98,12 @@ detect_pf_address() {
 
 display_host() {
     if command -v tailscale &>/dev/null && tailscale ip -4 &>/dev/null; then
+        local ts_dns
+        ts_dns=$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//' || true)
+        if [ -n "$ts_dns" ]; then
+            echo "$ts_dns"
+            return 0
+        fi
         hostname
     else
         echo "localhost"

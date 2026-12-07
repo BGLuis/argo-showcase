@@ -326,6 +326,20 @@ detect_pf_address() {
     echo "127.0.0.1"
 }
 
+display_host() {
+    if command -v tailscale &>/dev/null && tailscale ip -4 &>/dev/null; then
+        local ts_dns
+        ts_dns=$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//' || true)
+        if [ -n "$ts_dns" ]; then
+            echo "$ts_dns"
+            return 0
+        fi
+        hostname
+    else
+        echo "localhost"
+    fi
+}
+
 start_port_forwards() {
     local pf_addr
     pf_addr=$(detect_pf_address)
@@ -400,14 +414,16 @@ seed_gitea_repos() {
 }
 
 print_summary() {
+    local host_label
+    host_label=$(display_host)
     ARGOCD_PWD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d 2>/dev/null || echo "unknown")
     echo ""
     echo -e "${GREEN}══════════════════════════════════════════════════════════════════════${RESET}"
     echo -e "${GREEN}🎉 PUCMaps + Argo Ecosystem Bootstrap Complete!${RESET}"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════════════${RESET}"
-    echo -e "  Argo CD UI:        ${CYAN}https://localhost:8080${RESET}  (admin / ${ARGOCD_PWD})"
-    echo -e "  Argo Workflows UI: ${CYAN}https://localhost:2746${RESET}"
-    echo -e "  Gitea Git UI:      ${CYAN}http://localhost:3030${RESET}   (${GITEA_USER} / ${GITEA_PASS})"
+    echo -e "  Argo CD UI:        ${CYAN}https://${host_label}:8080${RESET}  (admin / ${ARGOCD_PWD})"
+    echo -e "  Argo Workflows UI: ${CYAN}https://${host_label}:2746${RESET}"
+    echo -e "  Gitea Git UI:      ${CYAN}http://${host_label}:3030${RESET}   (${GITEA_USER} / ${GITEA_PASS})"
     echo -e "  Local Registry:    ${CYAN}${REGISTRY_NAME}:${REGISTRY_PORT}${RESET}"
     echo ""
     echo -e "  Next step: ${GREEN}bash scripts/demo-pucmaps.sh${RESET}"
