@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-zipkin
+  labels:
+    app: pucmaps-zipkin
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-zipkin
+  template:
+    metadata:
+      labels:
+        app: pucmaps-zipkin
+    spec:
+      containers:
+        - name: zipkin
+          image: openzipkin/zipkin:latest
+          ports:
+            - containerPort: 9411
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 9411
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pucmaps-zipkin
+spec:
+  selector:
+    app: pucmaps-zipkin
+  ports:
+    - name: http
+      port: 9411
+      targetPort: 9411

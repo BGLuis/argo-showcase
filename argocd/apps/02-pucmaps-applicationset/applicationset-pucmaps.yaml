@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: pucmaps-environments
+  namespace: argocd
+  labels:
+    example: "02-pucmaps-applicationset"
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: pucmaps-dev
+            targetRevision: main
+          - env: prod
+            namespace: pucmaps-prod
+            targetRevision: main
+  template:
+    metadata:
+      name: 'pucmaps-{{.env}}'
+      labels:
+        environment: '{{.env}}'
+        managed-by: applicationset
+        app.kubernetes.io/part-of: pucmaps
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: default
+      source:
+        repoURL: http://gitea-http.gitea.svc.cluster.local:3000/argo/argo-showcase.git
+        targetRevision: '{{.targetRevision}}'
+        path: 'argocd/pucmaps/overlays/{{.env}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true

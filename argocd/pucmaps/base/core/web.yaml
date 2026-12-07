@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-web
+  labels:
+    app: pucmaps-web
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-web
+  template:
+    metadata:
+      labels:
+        app: pucmaps-web
+    spec:
+      containers:
+        - name: web
+          image: k3d-registry.localhost:5000/pucmaps-web:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 192Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pucmaps-web
+spec:
+  selector:
+    app: pucmaps-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

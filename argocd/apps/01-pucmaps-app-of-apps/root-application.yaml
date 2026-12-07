@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pucmaps-root-app-of-apps
+  namespace: argocd
+  labels:
+    pattern: "app-of-apps"
+    example: "01-pucmaps-app-of-apps"
+    app.kubernetes.io/part-of: pucmaps
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://gitea-http.gitea.svc.cluster.local:3000/argo/argo-showcase.git
+    targetRevision: main
+    path: argocd/apps/01-pucmaps-app-of-apps/templates
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

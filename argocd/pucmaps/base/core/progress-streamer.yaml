@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-progress-streamer
+  labels:
+    app: pucmaps-progress-streamer
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-progress-streamer
+  template:
+    metadata:
+      labels:
+        app: pucmaps-progress-streamer
+    spec:
+      initContainers:
+        - name: wait-for-deps
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z pucmaps-redis 6379 && nc -z pucmaps-api 50051; do
+                echo "Waiting for redis and api gRPC..."
+                sleep 2
+              done
+      containers:
+        - name: progress-streamer
+          image: k3d-registry.localhost:5000/pucmaps-progress-streamer:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3001
+              name: http
+          envFrom:
+            - configMapRef:
+                name: pucmaps-env
+            - secretRef:
+                name: pucmaps-secrets
+          env:
+            - name: PROTO_PATH
+              value: "/usr/src/app/shared/auth/temporary-token.proto"
+          readinessProbe:
+            tcpSocket:
+              port: 3001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pucmaps-progress-streamer
+spec:
+  selector:
+    app: pucmaps-progress-streamer
+  ports:
+    - name: http
+      port: 3001
+      targetPort: 3001

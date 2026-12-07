@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - config-and-secrets.yaml
+  - api.yaml
+  - web.yaml
+  - progress-streamer.yaml

@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pucmaps-ministack-init-script
+data:
+  init.sh: |
+    #!/bin/sh
+    set -eu
+
+    export AWS_ACCESS_KEY_ID=test
+    export AWS_SECRET_ACCESS_KEY=test
+    export AWS_DEFAULT_REGION=us-east-1
+    ENDPOINT="http://pucmaps-ministack:4566"
+
+    echo "Waiting for Ministack at $ENDPOINT..."
+    until aws --endpoint-url "$ENDPOINT" sqs list-queues >/dev/null 2>&1; do
+      sleep 2
+    done
+
+    echo "Creating SQS queues..."
+    for q in \
+      pucmaps-events-queue \
+      pucmaps-notifications-queue \
+      pucmaps-dead-letter-queue \
+      pucmaps-event-notifications-queue \
+      pucmaps-tile-download-dlq \
+      pucmaps-tile-download \
+      pucmaps-tile-raster-dlq \
+      pucmaps-tile-raster \
+      pucmaps-vector-tile-generator-dlq \
+      pucmaps-vector-tile-generator \
+      pucmaps-tile-callback-dlq \
+      pucmaps-tile-callback \
+      pucmaps-xml-to-pbf-converter-dlq \
+      pucmaps-xml-to-pbf-converter \
+      pucmaps-route-calculation-dlq \
+      pucmaps-route-calculation
+    do
+      aws --endpoint-url "$ENDPOINT" sqs create-queue --queue-name "$q" >/dev/null
+    done
+
+    echo "Creating SNS topics & SQS subscriptions..."
+    EVENTS_TOPIC_ARN=$(aws --endpoint-url "$ENDPOINT" sns create-topic --name pucmaps-events-topic --query 'TopicArn' --output text)
+    NOTIFICATIONS_TOPIC_ARN=$(aws --endpoint-url "$ENDPOINT" sns create-topic --name pucmaps-notifications-topic --query 'TopicArn' --output text)
+    EVENT_NOTIFICATIONS_TOPIC_ARN=$(aws --endpoint-url "$ENDPOINT" sns create-topic --name pucmaps-event-notifications --query 'TopicArn' --output text)
+
+    subscribe_queue() {
+      topic_arn="$1"
+      queue_name="$2"
+      q_url=$(aws --endpoint-url "$ENDPOINT" sqs get-queue-url --queue-name "$queue_name" --query 'QueueUrl' --output text)
+      q_arn=$(aws --endpoint-url "$ENDPOINT" sqs get-queue-attributes --queue-url "$q_url" --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
+      aws --endpoint-url "$ENDPOINT" sns subscribe --topic-arn "$topic_arn" --protocol sqs --notification-endpoint "$q_arn" >/dev/null
+    }
+
+    subscribe_queue "$EVENTS_TOPIC_ARN" "pucmaps-events-queue"
+    subscribe_queue "$NOTIFICATIONS_TOPIC_ARN" "pucmaps-notifications-queue"
+    subscribe_queue "$EVENT_NOTIFICATIONS_TOPIC_ARN" "pucmaps-event-notifications-queue"
+
+    echo "Creating S3 buckets & CORS..."
+    aws --endpoint-url "$ENDPOINT" s3 mb s3://pucmaps-bucket-maps || true
+    aws --endpoint-url "$ENDPOINT" s3 mb s3://pucmaps-bucket-images || true
+
+    CORS_CONFIG='{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","HEAD","PUT","POST","DELETE"],"AllowedHeaders":["*"],"MaxAgeSeconds":3000}]}'
+    aws --endpoint-url "$ENDPOINT" s3api put-bucket-cors --bucket pucmaps-bucket-maps --cors-configuration "$CORS_CONFIG"
+    aws --endpoint-url "$ENDPOINT" s3api put-bucket-cors --bucket pucmaps-bucket-images --cors-configuration "$CORS_CONFIG"
+
+    echo "Ministack queues, topics, and buckets initialized."
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pucmaps-ministack-init
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: aws-cli
+          image: amazon/aws-cli:latest
+          command: ["/bin/sh", "/scripts/init.sh"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: script
+          configMap:
+            name: pucmaps-ministack-init-script

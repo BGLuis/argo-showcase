@@ -21,3 +21,8 @@ dist/
 # Argo CLI temporary tokens / cache
 .argo/
 .argocd/
+
+# Direnv / Nix
+.direnv/
+result
+

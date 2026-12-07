@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-api
+  labels:
+    app: pucmaps-api
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-api
+  template:
+    metadata:
+      labels:
+        app: pucmaps-api
+    spec:
+      initContainers:
+        - name: wait-for-deps
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z pucmaps-postgres 5432 && nc -z pucmaps-redis 6379; do
+                echo "Waiting for postgres and redis..."
+                sleep 2
+              done
+      containers:
+        - name: api
+          image: k3d-registry.localhost:5000/pucmaps-api:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+              name: http
+            - containerPort: 50051
+              name: grpc
+          envFrom:
+            - configMapRef:
+                name: pucmaps-env
+            - secretRef:
+                name: pucmaps-secrets
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pucmaps-api
+spec:
+  selector:
+    app: pucmaps-api
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+    - name: grpc
+      port: 50051
+      targetPort: 50051

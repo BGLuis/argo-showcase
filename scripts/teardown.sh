@@ -24,8 +24,8 @@ echo ""
 
 # 1. Terminate background port-forward processes matching argo
 echo -e "${CYAN}ℹ [INFO]${RESET} Checking for lingering kubectl port-forwards..."
-pkill -f "kubectl.*port-forward.*(8080|2746)" 2>/dev/null && echo -e "${GREEN}✔ [OK]${RESET} Stopped kubectl port-forward processes." || true
-rm -f /tmp/argocd-pf.log /tmp/argo-wf-pf.log
+pkill -f "kubectl.*port-forward.*(8080|2746|3030|4200|4201|9411)" 2>/dev/null && echo -e "${GREEN}✔ [OK]${RESET} Stopped kubectl port-forward processes." || true
+rm -f /tmp/argocd-pf.log /tmp/argo-wf-pf.log /tmp/gitea-pf.log /tmp/pucmaps-web-pf.log /tmp/pucmaps-zipkin-pf.log
 
 DELETED_LOCAL=false
 
@@ -36,6 +36,11 @@ if command -v k3d &>/dev/null; then
         k3d cluster delete "${CLUSTER_NAME}"
         DELETED_LOCAL=true
         echo -e "${GREEN}✔ [OK]${RESET} k3d cluster '${CLUSTER_NAME}' deleted."
+    fi
+    if k3d registry list 2>/dev/null | grep -q "^k3d-registry.localhost\b"; then
+        echo -e "${CYAN}ℹ [INFO]${RESET} Deleting k3d registry 'k3d-registry.localhost'..."
+        k3d registry delete k3d-registry.localhost || true
+        echo -e "${GREEN}✔ [OK]${RESET} k3d registry deleted."
     fi
 fi
 
@@ -49,14 +54,20 @@ if command -v kind &>/dev/null; then
     fi
 fi
 
+# 3b. Remove standalone local registry container if still present
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "k3d-registry.localhost"; then
+    docker rm -f k3d-registry.localhost >/dev/null 2>&1 || true
+    echo -e "${GREEN}✔ [OK]${RESET} Removed registry container 'k3d-registry.localhost'."
+fi
+
 # 4. If no local cluster was deleted and current context is an existing cluster, offer to delete showcase namespaces
 if [ "$DELETED_LOCAL" = false ]; then
     CURRENT_CONTEXT=$(kubectl config current-context 2>/dev/null || echo "none")
     if [[ "$CURRENT_CONTEXT" != "none" && "$CURRENT_CONTEXT" != *"k3d-"* && "$CURRENT_CONTEXT" != *"kind-"* ]]; then
         echo -e "${YELLOW}⚠ [WARN]${RESET} Current kubectl context is '${CURRENT_CONTEXT}' (external/existing cluster)."
-        read -p "Do you want to delete showcase namespaces (sample-app-dev, sample-app-prod, app-frontend, app-backend, argo, argocd)? (y/N): " -r CONFIRM
+        read -p "Do you want to delete showcase namespaces (pucmaps-dev, pucmaps-prod, pucmaps-appofapps, gitea, argo, argocd)? (y/N): " -r CONFIRM
         if [[ "$CONFIRM" =~ ^[Yy]$ ]]; then
-            kubectl delete namespace sample-app-dev sample-app-prod app-frontend app-backend argo argocd --ignore-not-found=true
+            kubectl delete namespace pucmaps-dev pucmaps-prod pucmaps-appofapps gitea argo argocd --ignore-not-found=true
             echo -e "${GREEN}✔ [OK]${RESET} Namespaces deleted from '${CURRENT_CONTEXT}'."
         fi
     fi

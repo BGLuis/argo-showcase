@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/header/graph.svg?title=Argo+Showcase&subtitle=Cloud+Native+CI%2FCD+%26+GitOps+with+Argo+Workflows+%2B+Argo+CD&align=left&font=geist-mono&mode=dark" />
-    <img alt="Argo Showcase" src="https://shieldcn.dev/header/graph.svg?title=Argo+Showcase&subtitle=Cloud+Native+CI%2FCD+%26+GitOps+with+Argo+Workflows+%2B+Argo+CD&align=left&font=geist-mono&mode=light" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/header/graph.svg?title=Argo+Showcase&subtitle=PUCMaps+Cloud+Native+CI%2FCD+%26+GitOps+with+Argo+Workflows+%2B+Argo+CD&align=left&font=geist-mono&mode=dark" />
+    <img alt="Argo Showcase" src="https://shieldcn.dev/header/graph.svg?title=Argo+Showcase&subtitle=PUCMaps+Cloud+Native+CI%2FCD+%26+GitOps+with+Argo+Workflows+%2B+Argo+CD&align=left&font=geist-mono&mode=light" />
   </picture>
 </p>
 
@@ -22,20 +22,18 @@
   <img alt="Argo Workflows" src="https://img.shields.io/badge/Argo_Workflows-EF7B42?style=flat&logo=argo&logoColor=white" />
   <img alt="Argo CD" src="https://img.shields.io/badge/Argo_CD-EF7B42?style=flat&logo=argo&logoColor=white" />
   <img alt="Kustomize" src="https://img.shields.io/badge/Kustomize-326CE5?style=flat&logo=kubernetes&logoColor=white" />
+  <img alt="Nix" src="https://img.shields.io/badge/Nix_Flakes-5277C3?style=flat&logo=nixos&logoColor=white" />
   <img alt="Bash" src="https://img.shields.io/badge/Bash-4EAA25?style=flat&logo=gnubash&logoColor=white" />
-  <img alt="Linux" src="https://img.shields.io/badge/Platform-Linux-FCC624?style=flat&logo=linux&logoColor=black" />
 </p>
 
 ---
 
 # 📖 About
 
-**Argo Showcase** is a modular, production-ready, hands-on demonstration repository showcasing the CNCF Graduated **Argo** ecosystem on Kubernetes. It bridges the complete cloud-native delivery lifecycle:
+**Argo Showcase** is a self-contained, production-style Kubernetes CI/CD and GitOps demonstration built for the **PUCMaps** microservices platform (`pmg-es-2026-1-ti5-6904100-pucmaps`). It bridges the full cloud-native software delivery lifecycle on a local `kind` (or `k3d`) cluster with an in-cluster **Gitea** Git server and local OCI registry:
 
-1. **Argo Workflows:** Container-native workflow engine orchestrating parallel steps, Directed Acyclic Graph (DAG) pipelines, artifact management, dynamic loops, conditional gates, and CI/CD automation.
-2. **Argo CD:** Declarative GitOps continuous delivery controller automating drift detection, multi-environment synchronization, App of Apps topologies, and ApplicationSet generation.
-
-Designed for both developers learning Kubernetes and platform engineers architecting enterprise deployment pipelines, this repository provides 1-command local cluster automation, interactive CLI demonstrations, and structured Kustomize overlays.
+1. **Argo Workflows (CI):** Runs a container-native DAG pipeline (`pucmaps/.argo/workflows/`) covering source checkout, parallel QA checks (Biome, Jest, Vitest, Cargo Test, Terraform), rootless multi-stage Kaniko OCI builds for all 7 services, MinIO artifact passing, and automated GitOps tag commits.
+2. **Argo CD (CD / GitOps):** Declaratively deploys PUCMaps across `pucmaps-dev` and `pucmaps-prod` using Kustomize overlays, **App of Apps** (`01-pucmaps-app-of-apps`), and **ApplicationSet** (`02-pucmaps-applicationset`), including PostgreSQL/PostGIS/pgRouting, Redis, Ministack (S3/SQS/SNS), an SQS-to-Lambda RIE sidecar bridge for all 4 Lambda workers, and OpenTelemetry Collector + Zipkin observability.
 
 ---
 
@@ -43,63 +41,43 @@ Designed for both developers learning Kubernetes and platform engineers architec
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                                 CONTINUOUS INTEGRATION                                 │
-│                                   (Argo Workflows)                                     │
+│                            CONTINUOUS INTEGRATION (Argo Workflows)                     │
 │                                                                                        │
-│   Developer Push ➔ [ 01-hello-world ]                                                  │
-│                  ➔ [ 02-sequential-parallel-steps ]                                    │
-│                  ➔ [ 03-dag-pipeline ] ─────┐                                          │
-│                  ➔ [ 04-artifacts-params ]  ├──➔ [ 06-ci-cd-pipeline ]                │
-│                  ➔ [ 05-loops-conditionals ]│     • Lint & Test                        │
-│                  ➔ [ 07-templates ] ────────┘     • OCI Container Build                │
-│                                                   • Trivy Vulnerability Scan           │
-│                                                   • Update GitOps Commit Tag           │
-└──────────────────────────────────────────┬─────────────────────────────────────────────┘
-                                           │
-                                     Git Commit Tag
-                                           │
-┌──────────────────────────────────────────▼─────────────────────────────────────────────┐
-│                                 CONTINUOUS DELIVERY                                    │
-│                                      (Argo CD)                                         │
+│   Gitea (pucmaps) ──➔ [ clone-source ] ──➔ Parallel QA DAG                             │
+│                                            • lint-biome / lint-terraform               │
+│                                            • test-api / test-web / test-tile-rasterizer│
+│                                            • test-vector-tile-gen / xml-to-pbf         │
+│                                                   │                                    │
+│                                                   ▼                                    │
+│                         Parallel Kaniko Builds (7 OCI images -> local registry :5000)  │
+│                         • pucmaps-api, pucmaps-web, pucmaps-progress-streamer          │
+│                         • 4 Lambda images (asset-downloader, tile-rasterizer,          │
+│                           vector-tile-generator, xml-to-pbf-converter)                 │
+│                                                   │                                    │
+│                                                   ▼                                    │
+│                                   [ gitops-sync-trigger ]                              │
+│                            Commits image tags to Gitea (argo-showcase)                 │
+└───────────────────────────────────────────────────┬────────────────────────────────────┘
+                                                    │
+                                              Git Commit Tag
+                                                    │
+┌───────────────────────────────────────────────────▼────────────────────────────────────┐
+│                              CONTINUOUS DELIVERY (Argo CD)                             │
 │                                                                                        │
-│      GitOps Repository (argocd/sample-app/overlays/{dev,prod})                         │
+│        GitOps Manifests (argocd/pucmaps/overlays/{dev,prod})                           │
 │                           │                                                            │
-│                           ▼                                                            │
-│        [ Argo CD Controller & Reconciliation Loop ]                                    │
-│             │                               │                                          │
-│    ├── 01-basic-app              ├── 02-app-of-apps          ├── 03-applicationset    │
-│    │   Single Env Application    │   Root App managing       │   Matrix / List        │
-│    │                             │   Child Applications      │   Multi-Env Generator  │
-│    ▼                             ▼                           ▼                         │
-│  Kubernetes Pods              Namespace: app-frontend      Namespaces: dev & prod      │
-│  (dev-sample-app)             Namespace: app-backend       (sample-app-dev / prod)     │
+│             ┌─────────────┴─────────────┐                                              │
+│             ▼                           ▼                                              │
+│   01-pucmaps-app-of-apps      02-pucmaps-applicationset                                │
+│   (Sync-wave layered apps:    (Multi-env generator:                                    │
+│    infra -> observability      pucmaps-dev & pucmaps-prod)                             │
+│    -> core -> lambdas)                  │                                              │
+│                                         ▼                                              │
+│     • Web (Nginx SPA + Reverse Proxy) & API (NestJS + gRPC)                            │
+│     • Progress Streamer (SSE) & 4 SQS-to-Lambda RIE Worker Pods                        │
+│     • PostgreSQL/PostGIS, Redis, Ministack (S3/SQS/SNS), OTEL Collector & Zipkin       │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-# ⚖️ Comparative Matrix
-
-### Argo Workflows vs Traditional CI & Workflow Engines
-
-| Feature / Capability | Argo Workflows | Jenkins | GitHub Actions / GitLab CI | Tekton Pipelines |
-| :--- | :---: | :---: | :---: | :---: |
-| **Execution Primitive** | Native Kubernetes Pods | VM / Daemon Worker Agents | Shared Runners / VM Agents | Kubernetes Pods (CRDs) |
-| **Configuration Model** | Declarative CRD (`Workflow`) | Groovy DSL (Jenkinsfile) | Proprietary YAML | Kubernetes CRD (`Pipeline`) |
-| **DAG Graph Modeling** | **Native (`dag.tasks`)** | Complex plugin scripting | Limited `needs:` syntax | Supported |
-| **Artifact Repository** | S3 / GCS / MinIO built-in | Master node filesystem | Ephemeral Cache API | Workspace PVCs |
-| **UI Pipeline Visualizer** | **Built-in Realtime DAG UI** | Blue Ocean (Legacy) | Web Console UI | Tekton Dashboard (Add-on) |
-| **Multi-Tenancy & RBAC** | Kubernetes Namespace RBAC | Internal Jenkins ACLs | Organization / Repo Roles | Kubernetes Namespace RBAC |
-
-### Argo CD vs Other Continuous Delivery Approaches
-
-| Feature / Capability | Argo CD | Flux CD v2 | Helm CLI / Bash Scripts | Spinnaker |
-| :--- | :---: | :---: | :---: | :---: |
-| **GitOps Principle** | **Declarative Pull Model** | Declarative Pull Model | Imperative Push Model | Imperative / Event-Driven |
-| **Web Dashboard UI** | **Rich Full-Featured GUI** | CLI Only (Weave GitOps add-on)| None | Complex Enterprise UI |
-| **Drift Detection & Heal**| **Automatic & Real-time** | Automatic & Real-time | None (manual run required) | Polling / Canary gates |
-| **Multi-Cluster Support** | Central Hub Controller | Multi-operator instances | Manual kubeconfig context | Native Multi-Cloud |
-| **Multi-App Orchestration**| **App-of-Apps & ApplicationSet**| Kustomization dependencies | Custom Bash scripts | Pipelines & Stages |
 
 ---
 
@@ -107,228 +85,74 @@ Designed for both developers learning Kubernetes and platform engineers architec
 
 ### Prerequisites
 
-- [Docker Engine](https://docs.docker.com/engine/install/) >= 24.0.0
-- [kubectl](https://kubernetes.io/docs/tasks/tools/) >= 1.28.0
-- Local cluster engine: [k3d](https://k3d.io/) (recommended for speed) or [kind](https://kind.sigs.k8s.io/)
+- [Docker](https://docs.docker.com/engine/install/)
+- [Nix](https://nixos.org/download/) with Flakes enabled + [direnv](https://direnv.net/) (provides `kubectl`, `kind`, `k3d`, `kustomize`, `argo`, `argocd`, `helm`, `awscli2`, `jq`)
+- The sibling `pmg-es-2026-1-ti5-6904100-pucmaps` repository cloned next to `argo-showcase` (or pass `PUCMAPS_ROOT=/path/to/pucmaps`)
 
----
-
-### Option 1: Automated Local Setup in 1 Command (Recommended)
-
-Run the automated bootstrap script. It detects `k3d` or `kind`, provisions a local Kubernetes cluster with mapped Web UI ports, installs Argo CD and Argo Workflows with embedded artifact storage, and configures authentication:
+### 1. Enter the Reproducible Toolchain
 
 ```bash
-bash scripts/setup-local.sh
+direnv allow .
+# or without direnv:
+nix --extra-experimental-features "nix-command flakes" develop
 ```
 
-**Access Dashboards:**
+### 2. Bootstrap the Local Cluster, Argo Ecosystem & Gitea
 
-| Service | Local URL | Authentication / Credentials |
+```bash
+bash scripts/setup-pucmaps.sh
+```
+
+This creates the `argo-showcase` `kind` cluster with a local OCI registry (`k3d-registry.localhost:5000`), installs Argo CD and Argo Workflows (with MinIO), deploys in-cluster Gitea, seeds both `pucmaps` and `argo-showcase` repositories, and starts dashboard port-forwards.
+
+### 3. Run the Interactive Guided Showcase
+
+```bash
+# Interactive mode (clears screen and pauses for [ENTER] between each step)
+bash scripts/demo-pucmaps.sh
+
+# Non-interactive automated run
+bash scripts/demo-pucmaps.sh --auto
+
+# Skip the full CI build when images are already built (ideal for live demos)
+SKIP_CI=true bash scripts/demo-pucmaps.sh
+```
+
+### Local Dashboards
+
+| Service | Local URL | Credentials / Notes |
 | :--- | :--- | :--- |
-| **Argo CD UI** | [https://localhost:8080](https://localhost:8080) | Username: `admin`<br>Password: Printed by `setup-local.sh` or via CLI command below |
-| **Argo Workflows UI** | [https://localhost:2746](https://localhost:2746) | Server authentication mode enabled (no token needed for local demo) |
-
-> **Retrieve Argo CD Admin Password manually:**
-> ```bash
-> kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d && echo
-> ```
+| **Argo CD UI** | [https://localhost:8080](https://localhost:8080) | Username: `admin`<br>Password: printed by `setup-pucmaps.sh` |
+| **Argo Workflows UI** | [https://localhost:2746](https://localhost:2746) | Server auth mode (no token required) |
+| **Gitea Git UI** | [http://localhost:3030](http://localhost:3030) | Username: `argo` / Password: `argoshowcase` |
+| **PUCMaps Web (`dev`)** | [http://localhost:4200](http://localhost:4200) | Proxies `/v1/`, `/stream`, and `/pucmaps-bucket-maps/` |
+| **Zipkin Traces (`dev`)** | [http://localhost:9411](http://localhost:9411) | Receives traces from `pucmaps-api` via `pucmaps-otel-collector` |
 
 ---
 
-### Option 2: Manual Installation on an Existing Cluster
+# 🎯 Argo CD & Kustomize Structure
 
-If you already have a Kubernetes cluster (Minikube, K3s, EKS, GKE, AKS):
+All PUCMaps Kubernetes manifests live under [`argocd/pucmaps/`](argocd/pucmaps/) and [`argocd/apps/`](argocd/apps/):
 
-1. **Install Argo CD:**
-   ```bash
-   kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
-   kubectl apply --server-side -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
-   ```
+- [`argocd/pucmaps/base/infra/`](argocd/pucmaps/base/infra/): PostgreSQL (`pgrouting/pgrouting:16-3.5-4.0`), Redis (`redis:7.2-alpine`), Ministack (`S3/SQS/SNS`), and `pucmaps-ministack-init` PostSync Job.
+- [`argocd/pucmaps/base/observability/`](argocd/pucmaps/base/observability/): OpenTelemetry Collector and Zipkin.
+- [`argocd/pucmaps/base/core/`](argocd/pucmaps/base/core/): `pucmaps-api`, `pucmaps-web`, `pucmaps-progress-streamer`, ConfigMap, and Secret.
+- [`argocd/pucmaps/base/lambdas/`](argocd/pucmaps/base/lambdas/): Generic `pucmaps-sqs-rie-bridge` sidecar ConfigMap + the 4 Lambda worker Deployments (`asset-downloader`, `tile-rasterizer`, `vector-tile-generator`, `xml-to-pbf-converter`).
+- [`argocd/pucmaps/overlays/dev/`](argocd/pucmaps/overlays/dev/) & [`argocd/pucmaps/overlays/prod/`](argocd/pucmaps/overlays/prod/): Environment namespaces (`pucmaps-dev`, `pucmaps-prod`), replica scaling, and GitOps-managed image tags.
+- [`argocd/apps/01-pucmaps-app-of-apps/`](argocd/apps/01-pucmaps-app-of-apps/root-application.yaml): Root Application managing layered child Applications with sync waves.
+- [`argocd/apps/02-pucmaps-applicationset/`](argocd/apps/02-pucmaps-applicationset/applicationset-pucmaps.yaml): `ApplicationSet` generating `pucmaps-dev` and `pucmaps-prod` with automated sync, prune, and self-heal.
 
-2. **Install Argo Workflows:**
-   ```bash
-   kubectl create namespace argo --dry-run=client -o yaml | kubectl apply -f -
-   kubectl apply -n argo -f https://github.com/argoproj/argo-workflows/releases/download/v3.5.5/quick-start-minimal.yaml
-   kubectl -n argo set image deployment/minio main=cgr.dev/chainguard/minio:latest
-   ```
-
-3. **Start Port Forwarding:**
-   ```bash
-   # Argo CD
-   kubectl -n argocd port-forward svc/argocd-server 8080:443 &
-
-   # Argo Workflows
-   kubectl -n argo port-forward svc/argo-server 2746:2746 &
-   ```
-
----
-
-# 🎮 Interactive Demonstration
-
-An interactive CLI demonstration script is provided to explore every workflow and GitOps pattern with colored explanations:
-
+Validate Kustomize output locally:
 ```bash
-# Launch interactive menu
-bash scripts/demo.sh
-
-# Or run non-interactive automated tour
-bash scripts/demo.sh --auto
-```
-
----
-
-# 🐙 Argo Workflows Showcase
-
-All workflow manifests live under `workflows/` and use lightweight images (`alpine:3.19`) for instant local execution:
-
-### 1. `01-hello-world` — Single Container Primitive
-- **Path:** [`workflows/01-hello-world/workflow.yaml`](workflows/01-hello-world/workflow.yaml)
-- **Concept:** Demonstrates the core `Workflow` CRD, dynamic pod naming via `generateName`, and basic container execution.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/01-hello-world/workflow.yaml
-  ```
-
-### 2. `02-sequential-parallel-steps` — Step Matrix Execution
-- **Path:** [`workflows/02-sequential-parallel-steps/workflow.yaml`](workflows/02-sequential-parallel-steps/workflow.yaml)
-- **Concept:** Demonstrates sequential vs parallel phases using 2D list step definitions. Outer lists execute in strict sequence; inner lists run concurrently.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/02-sequential-parallel-steps/workflow.yaml
-  ```
-
-### 3. `03-dag-pipeline` — Directed Acyclic Graph (Diamond Pattern)
-- **Path:** [`workflows/03-dag-pipeline/workflow.yaml`](workflows/03-dag-pipeline/workflow.yaml)
-- **Concept:** Models tasks with explicit dependency constraints (`dependencies: [A, B]`). Unlocks maximum task parallelism while ensuring fan-out and fan-in convergence.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/03-dag-pipeline/workflow.yaml
-  ```
-
-### 4. `04-artifacts-and-parameters` — Inter-Pod Data Passing
-- **Path:** [`workflows/04-artifacts-and-parameters/workflow.yaml`](workflows/04-artifacts-and-parameters/workflow.yaml)
-- **Concept:** Shows how ephemeral pods share state. Demonstrates output parameter capture (`valueFrom.path`) and tar artifact storage in MinIO mounted into downstream consumer pods.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/04-artifacts-and-parameters/workflow.yaml
-  ```
-
-### 5. `05-loops-and-conditionals` — Dynamic Flow Control
-- **Path:** [`workflows/05-loops-and-conditionals/workflow.yaml`](workflows/05-loops-and-conditionals/workflow.yaml)
-- **Concept:** Dynamic matrix loops using `withItems` across microservices and conditional execution gates using `when: "{{steps.gate.outputs.result}} == PROMOTE"`.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/05-loops-and-conditionals/workflow.yaml
-  ```
-
-### 6. `06-ci-cd-pipeline` — Production-Grade CI Pipeline
-- **Path:** [`workflows/06-ci-cd-pipeline/workflow.yaml`](workflows/06-ci-cd-pipeline/workflow.yaml)
-- **Concept:** End-to-end automation pipeline: Git checkout, linting, unit tests with coverage threshold, container image packaging, vulnerability scanning, and GitOps commit trigger.
-- **Run:**
-  ```bash
-  kubectl create -n argo -f workflows/06-ci-cd-pipeline/workflow.yaml
-  ```
-
-### 7. `07-templates` — Reusable WorkflowTemplate
-- **Path:** [`workflows/07-templates/workflow-template.yaml`](workflows/07-templates/workflow-template.yaml) & [`workflows/07-templates/run-template.yaml`](workflows/07-templates/run-template.yaml)
-- **Concept:** DRY (Don't Repeat Yourself) architecture. Installs a cluster-scoped `WorkflowTemplate` and executes workflows that invoke it via `templateRef`.
-- **Run:**
-  ```bash
-  kubectl apply -n argo -f workflows/07-templates/workflow-template.yaml
-  kubectl create -n argo -f workflows/07-templates/run-template.yaml
-  ```
-
----
-
-# 🎯 Argo CD Showcase Patterns
-
-Argo CD manifests live under `argocd/` and manage a structured Kustomize sample application:
-
-### Sample Application Structure (`argocd/sample-app/`)
-- **`base/`**: Standard unprivileged NGINX web deployment and ClusterIP service.
-- **`overlays/dev/`**: 1 replica, `dev-` name prefix, `ENVIRONMENT=development` configuration.
-- **`overlays/prod/`**: 3 replicas, `prod-` name prefix, `ENVIRONMENT=production` configuration.
-
-Verify Kustomize output locally:
-```bash
-kubectl kustomize argocd/sample-app/overlays/dev
-kubectl kustomize argocd/sample-app/overlays/prod
-```
-
-### GitOps Patterns:
-
-#### 1. Basic Application (`01-basic-app`)
-- **Path:** [`argocd/apps/01-basic-app/application.yaml`](argocd/apps/01-basic-app/application.yaml)
-- **Concept:** Single declarative `Application` CRD with automated self-healing and namespace creation targeting `dev`.
-- **Apply:**
-  ```bash
-  kubectl apply -f argocd/apps/01-basic-app/application.yaml
-  ```
-
-#### 2. App of Apps Pattern (`02-app-of-apps`)
-- **Path:** [`argocd/apps/02-app-of-apps/root-application.yaml`](argocd/apps/02-app-of-apps/root-application.yaml)
-- **Concept:** A **Root Application** monitoring a directory containing child `Application` manifests (`templates/app-frontend.yaml`, `templates/app-backend.yaml`). Teams add new microservices simply by committing a file to Git.
-- **Apply:**
-  ```bash
-  kubectl apply -f argocd/apps/02-app-of-apps/root-application.yaml
-  ```
-
-#### 3. ApplicationSet Multi-Environment Pattern (`03-applicationset`)
-- **Path:** [`argocd/apps/03-applicationset/applicationset-environments.yaml`](argocd/apps/03-applicationset/applicationset-environments.yaml)
-- **Concept:** Generates dynamic `Application` resources across environments (`dev` and `prod`) using a list generator. Eliminates repetitive manifest duplication across clusters and tiers.
-- **Apply:**
-  ```bash
-  kubectl apply -f argocd/apps/03-applicationset/applicationset-environments.yaml
-  ```
-
----
-
-# 🛠️ CLI Cheat Sheet
-
-### Argo Workflows CLI (`argo`)
-
-```bash
-# Submit a workflow and follow live logs in terminal
-argo submit -n argo --watch workflows/03-dag-pipeline/workflow.yaml
-
-# List active and completed workflows
-argo list -n argo
-
-# Inspect status of a specific workflow
-argo get -n argo <workflow-name>
-
-# Stream logs of a running workflow
-argo logs -n argo -f <workflow-name>
-
-# Retry or resubmit a workflow
-argo retry -n argo <workflow-name>
-argo resubmit -n argo <workflow-name>
-```
-
-### Argo CD CLI (`argocd`)
-
-```bash
-# Log in to Argo CD API server
-argocd login localhost:8080 --insecure --username admin
-
-# List managed applications
-argocd app list
-
-# Inspect detailed sync and health status
-argocd app get sample-app-dev
-
-# Trigger manual synchronization
-argocd app sync sample-app-dev
-
-# View application logs
-argocd app logs sample-app-dev
+kustomize build argocd/pucmaps/overlays/dev
+kustomize build argocd/pucmaps/overlays/prod
 ```
 
 ---
 
 # 🧹 Teardown & Cleanup
 
-To stop port forwards, delete the local cluster, and remove all resources created by this showcase:
+To stop port-forwards, delete the cluster, and remove the local registry container:
 
 ```bash
 bash scripts/teardown.sh

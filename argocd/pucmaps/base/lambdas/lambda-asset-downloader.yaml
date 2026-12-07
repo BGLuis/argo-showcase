@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-lambda-asset-downloader
+  labels:
+    app: pucmaps-lambda-asset-downloader
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-lambda-asset-downloader
+  template:
+    metadata:
+      labels:
+        app: pucmaps-lambda-asset-downloader
+    spec:
+      containers:
+        - name: lambda
+          image: k3d-registry.localhost:5000/pucmaps-lambda-asset-downloader:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: rie
+          envFrom:
+            - configMapRef:
+                name: pucmaps-env
+            - secretRef:
+                name: pucmaps-secrets
+          env:
+            - name: NODE_TLS_REJECT_UNAUTHORIZED
+              value: "0"
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              memory: 384Mi
+        - name: sqs-bridge
+          image: node:24-alpine
+          command: ["node", "/bridge/bridge.mjs"]
+          envFrom:
+            - configMapRef:
+                name: pucmaps-env
+            - secretRef:
+                name: pucmaps-secrets
+          env:
+            - name: SQS_QUEUE_URL
+              value: "http://pucmaps-ministack:4566/000000000000/pucmaps-tile-download"
+            - name: BATCH_SIZE
+              value: "10"
+          volumeMounts:
+            - name: bridge-script
+              mountPath: /bridge
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: bridge-script
+          configMap:
+            name: pucmaps-sqs-rie-bridge

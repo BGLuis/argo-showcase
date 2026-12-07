@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pucmaps-ministack
+  labels:
+    app: pucmaps-ministack
+    app.kubernetes.io/part-of: pucmaps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pucmaps-ministack
+  template:
+    metadata:
+      labels:
+        app: pucmaps-ministack
+    spec:
+      containers:
+        - name: ministack
+          image: ministackorg/ministack:latest
+          ports:
+            - containerPort: 4566
+          env:
+            - name: SERVICES
+              value: "sqs,sns,s3,scheduler"
+            - name: DEBUG
+              value: "1"
+          readinessProbe:
+            tcpSocket:
+              port: 4566
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pucmaps-ministack
+spec:
+  selector:
+    app: pucmaps-ministack
+  ports:
+    - name: http
+      port: 4566
+      targetPort: 4566

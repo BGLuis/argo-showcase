@@ -1,0 +1,164 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pucmaps-sqs-rie-bridge
+data:
+  bridge.mjs: |
+    import crypto from 'node:crypto';
+
+    const endpoint = (process.env.AWS_ENDPOINT_URL || 'http://pucmaps-ministack:4566').replace(/\/$/, '');
+    const region = process.env.AWS_REGION || 'us-east-1';
+    const accessKeyId = process.env.AWS_ACCESS_KEY_ID || 'test';
+    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY || 'test';
+    const queueUrl = process.env.SQS_QUEUE_URL;
+    const queueName = process.env.SQS_QUEUE_NAME || queueUrl?.split('/').pop() || 'unknown';
+    const queueArn = process.env.SQS_QUEUE_ARN || `arn:aws:sqs:${region}:000000000000:${queueName}`;
+    const rieUrl = process.env.RIE_URL || 'http://127.0.0.1:8080/2015-03-31/functions/function/invocations';
+    const maxMessages = Number(process.env.BATCH_SIZE || '10');
+    const waitSeconds = Number(process.env.WAIT_TIME_SECONDS || '10');
+
+    if (!queueUrl) {
+      console.error('SQS_QUEUE_URL is required');
+      process.exit(1);
+    }
+
+    const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+    const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+
+    function signSqsRequest(target, bodyStr) {
+      const now = new Date();
+      const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+      const dateStamp = amzDate.slice(0, 8);
+      const parsed = new URL(endpoint);
+      const host = parsed.host;
+      const payloadHash = sha256(bodyStr);
+
+      const canonicalHeaders =
+        `content-type:application/x-amz-json-1.0\n` +
+        `host:${host}\n` +
+        `x-amz-date:${amzDate}\n` +
+        `x-amz-target:${target}\n`;
+      const signedHeaders = 'content-type;host;x-amz-date;x-amz-target';
+      const canonicalRequest = `POST\n/\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+
+      const credentialScope = `${dateStamp}/${region}/sqs/aws4_request`;
+      const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${sha256(canonicalRequest)}`;
+
+      const kDate = hmac(`AWS4${secretAccessKey}`, dateStamp);
+      const kRegion = hmac(kDate, region);
+      const kService = hmac(kRegion, 'sqs');
+      const kSigning = hmac(kService, 'aws4_request');
+      const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+
+      return {
+        'Content-Type': 'application/x-amz-json-1.0',
+        'X-Amz-Date': amzDate,
+        'X-Amz-Target': target,
+        Authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+      };
+    }
+
+    async function callSqs(action, payload) {
+      const target = `AmazonSQS.${action}`;
+      const bodyStr = JSON.stringify(payload);
+      const res = await fetch(`${endpoint}/`, {
+        method: 'POST',
+        headers: signSqsRequest(target, bodyStr),
+        body: bodyStr,
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        const err = new Error(`SQS ${action} HTTP ${res.status}: ${text}`);
+        err.status = res.status;
+        throw err;
+      }
+      return text ? JSON.parse(text) : {};
+    }
+
+    async function waitForRie() {
+      const healthBase = rieUrl.replace(/\/2015-03-31\/.*/, '');
+      while (true) {
+        try {
+          await fetch(healthBase, { method: 'GET' });
+          console.log(`[bridge:${queueName}] Lambda RIE reachable at ${healthBase}`);
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+    }
+
+    async function pollLoop() {
+      await waitForRie();
+      console.log(`[bridge:${queueName}] Polling ${queueUrl} -> ${rieUrl}`);
+      while (true) {
+        try {
+          const data = await callSqs('ReceiveMessage', {
+            QueueUrl: queueUrl,
+            MaxNumberOfMessages: maxMessages,
+            WaitTimeSeconds: waitSeconds,
+            AttributeNames: ['All'],
+            MessageAttributeNames: ['All'],
+          });
+
+          const messages = data.Messages || [];
+          if (messages.length === 0) continue;
+
+          console.log(`[bridge:${queueName}] Dispatching ${messages.length} SQS message(s) to Lambda RIE`);
+          const event = {
+            Records: messages.map((m) => ({
+              messageId: m.MessageId,
+              receiptHandle: m.ReceiptHandle,
+              body: m.Body ?? '',
+              attributes: m.Attributes ?? {},
+              messageAttributes: m.MessageAttributes ?? {},
+              md5OfBody: m.MD5OfBody ?? '',
+              eventSource: 'aws:sqs',
+              eventSourceARN: queueArn,
+              awsRegion: region,
+            })),
+          };
+
+          const rieRes = await fetch(rieUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(event),
+          });
+          const rieText = await rieRes.text();
+          let rieJson = null;
+          try {
+            rieJson = rieText ? JSON.parse(rieText) : null;
+          } catch {
+            rieJson = null;
+          }
+
+          if (!rieRes.ok || rieJson?.errorType || rieJson?.errorMessage) {
+            console.error(`[bridge:${queueName}] Lambda invocation failed:`, rieText);
+            continue;
+          }
+
+          const failedIds = new Set(
+            (rieJson?.batchItemFailures || []).map((item) => item.itemIdentifier),
+          );
+          const toDelete = messages.filter((m) => !failedIds.has(m.MessageId));
+
+          if (toDelete.length > 0) {
+            await callSqs('DeleteMessageBatch', {
+              QueueUrl: queueUrl,
+              Entries: toDelete.map((m, idx) => ({
+                Id: `${idx}`,
+                ReceiptHandle: m.ReceiptHandle,
+              })),
+            });
+            console.log(
+              `[bridge:${queueName}] Acked ${toDelete.length}/${messages.length} message(s)`,
+            );
+          }
+        } catch (err) {
+          console.warn(`[bridge:${queueName}] Poll cycle warning: ${err.message}`);
+          await new Promise((r) => setTimeout(r, 4000));
+        }
+      }
+    }
+
+    pollLoop();

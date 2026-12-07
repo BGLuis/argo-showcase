@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pucmaps-core
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    layer: core
+    app.kubernetes.io/part-of: pucmaps
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://gitea-http.gitea.svc.cluster.local:3000/argo/argo-showcase.git
+    targetRevision: main
+    path: argocd/pucmaps/base/core
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pucmaps-appofapps
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,59 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pucmaps-prod
+
+resources:
+  - ../../base
+
+labels:
+  - pairs:
+      environment: prod
+      app.kubernetes.io/part-of: pucmaps
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: pucmaps-api
+      spec:
+        replicas: 2
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: pucmaps-web
+      spec:
+        replicas: 2
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: pucmaps-progress-streamer
+      spec:
+        replicas: 2
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: pucmaps-env
+      data:
+        # In-cluster Postgres has no TLS; code/api enables RDS SSL when NODE_ENV=production.
+        NODE_ENV: "development"
+        DB_SYNCHRONIZE: "true"
+
+images:
+  - name: k3d-registry.localhost:5000/pucmaps-api
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-web
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-progress-streamer
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-lambda-asset-downloader
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-lambda-tile-rasterizer
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-lambda-vector-tile-generator
+    newTag: "latest"
+  - name: k3d-registry.localhost:5000/pucmaps-lambda-xml-to-pbf-converter
+    newTag: "latest"
