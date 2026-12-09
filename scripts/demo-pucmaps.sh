@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # scripts/demo-pucmaps.sh
-# Interactive & Guided Demonstration: PUCMaps CI/CD (Argo Workflows + Argo CD)
+# Demonstração Interativa e Guiada: CI/CD do PUCMaps (Argo Workflows + Argo CD)
 #
-# Usage:
-#   bash scripts/demo-pucmaps.sh          # Interactive step-by-step (resets screen & waits for ENTER)
-#   bash scripts/demo-pucmaps.sh --auto   # Non-interactive automated run
+# Uso:
+#   bash scripts/demo-pucmaps.sh          # Modo interativo passo a passo (limpa a tela e aguarda ENTER)
+#   bash scripts/demo-pucmaps.sh --auto   # Execução automática sem pausas
 # ==============================================================================
 
 set -euo pipefail
@@ -36,8 +36,8 @@ fi
 
 log_info() { echo -e "${CYAN}ℹ [INFO]${RESET} $*"; }
 log_ok()   { echo -e "${GREEN}✔ [OK]${RESET} $*"; }
-log_warn() { echo -e "${YELLOW}⚠ [WARN]${RESET} $*"; }
-log_err()  { echo -e "${RED}✖ [ERROR]${RESET} $*"; }
+log_warn() { echo -e "${YELLOW}⚠ [AVISO]${RESET} $*"; }
+log_err()  { echo -e "${RED}✖ [ERRO]${RESET} $*"; }
 
 reset_screen() {
     if [ "${AUTO_MODE}" = false ] && [ -t 1 ]; then
@@ -46,16 +46,16 @@ reset_screen() {
         echo ""
     fi
     echo -e "${MAGENTA}╔══════════════════════════════════════════════════════════════════════╗${RESET}"
-    echo -e "${MAGENTA}║        PUCMAPS FULL CI/CD SHOWCASE (Argo Workflows + Argo CD)        ║${RESET}"
+    echo -e "${MAGENTA}║      SHOWCASE CI/CD COMPLETO DO PUCMAPS (Argo Workflows + Argo CD)   ║${RESET}"
     echo -e "${MAGENTA}╚══════════════════════════════════════════════════════════════════════╝${RESET}"
     echo ""
 }
 
 pause_step() {
-    local next_label="${1:-next step}"
+    local next_label="${1:-o próximo passo}"
     if [ "${AUTO_MODE}" = false ] && [ -t 0 ]; then
         echo ""
-        echo -e "${YELLOW}▶ Press [ENTER] to continue to ${next_label}...${RESET}"
+        echo -e "${YELLOW}▶ Pressione [ENTER] para avançar para ${next_label}...${RESET}"
         read -r
     else
         echo ""
@@ -65,7 +65,7 @@ pause_step() {
 wait_for_argocd_app() {
     local app="$1"
     local ns="$2"
-    log_info "Waiting for Argo CD Application '${app}' (namespace: ${ns}) to Sync & become Healthy..."
+    log_info "Aguardando Application '${app}' do Argo CD (namespace: ${ns}) sincronizar e ficar saudável..."
     for _ in $(seq 1 90); do
         SYNC=$(kubectl get application -n argocd "${app}" -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "")
         HEALTH=$(kubectl get application -n argocd "${app}" -o jsonpath='{.status.health.status}' 2>/dev/null || echo "")
@@ -75,7 +75,7 @@ wait_for_argocd_app() {
         fi
         sleep 5
     done
-    log_warn "${app} did not reach Synced/Healthy within timeout (Sync=${SYNC:-?}, Health=${HEALTH:-?})."
+    log_warn "${app} não atingiu Synced/Healthy dentro do tempo limite (Sync=${SYNC:-?}, Health=${HEALTH:-?})."
     kubectl get pods -n "${ns}"
     return 1
 }
@@ -126,80 +126,80 @@ ensure_platform_port_forwards() {
 }
 
 # ------------------------------------------------------------------------------
-# Step 1: Architecture & Cluster Overview
+# Passo 1: Visão Geral da Arquitetura e Cluster
 # ------------------------------------------------------------------------------
 step_overview() {
     reset_screen
     ensure_platform_port_forwards
     local host_label
     host_label=$(display_host)
-    ARGOCD_PWD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" 2>/dev/null | base64 -d 2>/dev/null || echo "unknown")
-    echo -e "${CYAN}${BOLD}[STEP 1/4] Architecture & Local Cluster Overview${RESET}\n"
-    echo -e "This showcase integrates ${BOLD}PUCMaps${RESET} with ${BOLD}Argo Workflows${RESET} (CI) and ${BOLD}Argo CD${RESET} (CD/GitOps):"
-    echo -e "  • ${BOLD}Cluster & Registry:${RESET} kind ('argo-showcase') + local OCI registry (k3d-registry.localhost:5000)"
-    echo -e "  • ${BOLD}In-Cluster Git (Gitea):${RESET} http://${host_label}:3030  (argo / argoshowcase)"
-    echo -e "  • ${BOLD}Argo Workflows UI:${RESET} https://${host_label}:2746"
-    echo -e "  • ${BOLD}Argo CD UI:${RESET}        https://${host_label}:8080  (admin / ${ARGOCD_PWD})"
+    ARGOCD_PWD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" 2>/dev/null | base64 -d 2>/dev/null || echo "desconhecida")
+    echo -e "${CYAN}${BOLD}[PASSO 1/4] Visão Geral da Arquitetura e Cluster Local${RESET}\n"
+    echo -e "Este showcase integra o ${BOLD}PUCMaps${RESET} ao ${BOLD}Argo Workflows${RESET} (CI) e ao ${BOLD}Argo CD${RESET} (CD/GitOps):"
+    echo -e "  • ${BOLD}Cluster & Registry:${RESET} kind ('argo-showcase') + registry OCI local (k3d-registry.localhost:5000)"
+    echo -e "  • ${BOLD}Git no Cluster (Gitea):${RESET} http://${host_label}:3030  (argo / argoshowcase)"
+    echo -e "  • ${BOLD}Argo Workflows UI:${RESET}      https://${host_label}:2746"
+    echo -e "  • ${BOLD}Argo CD UI:${RESET}             https://${host_label}:8080  (admin / ${ARGOCD_PWD})"
     echo ""
-    echo -e "${BLUE}Cluster nodes & platform namespaces:${RESET}"
+    echo -e "${BLUE}Nós do cluster e namespaces da plataforma:${RESET}"
     kubectl get nodes
     echo ""
-    kubectl get pods -n argo -n argocd -n gitea 2>/dev/null || true
-    pause_step "Step 2 (Argo Workflows CI Pipeline)"
+    kubectl get pods -n gitea 2>/dev/null || true
+    pause_step "o Passo 2 (Pipeline CI no Argo Workflows)"
 }
 
 # ------------------------------------------------------------------------------
-# Step 2: Continuous Integration (Argo Workflows DAG)
+# Passo 2: Integração Contínua (DAG no Argo Workflows)
 # ------------------------------------------------------------------------------
 step_ci() {
     reset_screen
-    echo -e "${CYAN}${BOLD}[STEP 2/4] Continuous Integration — Argo Workflows DAG (Commit Stage)${RESET}\n"
-    echo -e "Pipeline stages defined in ${BOLD}.argo/workflows/ci-cd-pipeline.yaml${RESET}:"
-    echo -e "  1. ${BOLD}clone-source:${RESET} Shallow-clone PUCMaps from Gitea and capture commit SHA"
-    echo -e "  2. ${BOLD}Parallel QA:${RESET} Biome lint, API Jest tests, Web Vitest, Tile Rasterizer, Rust cargo tests, Terraform validate"
-    echo -e "  3. ${BOLD}Parallel Kaniko Builds (7 images):${RESET} api, web, progress-streamer, and all 4 Lambda containers"
-    echo -e "  4. ${BOLD}gitops-sync-trigger:${RESET} Commits updated image tags into argo-showcase overlays/${TARGET_ENV}"
+    echo -e "${CYAN}${BOLD}[PASSO 2/4] Integração Contínua — DAG no Argo Workflows (Etapa de Commit)${RESET}\n"
+    echo -e "Etapas do pipeline definidas em ${BOLD}.argo/workflows/ci-cd-pipeline.yaml${RESET}:"
+    echo -e "  1. ${BOLD}clone-source:${RESET} Clone raso do PUCMaps no Gitea e captura do hash do commit"
+    echo -e "  2. ${BOLD}QA Paralelo:${RESET} Lint Biome, testes Jest da API, Vitest do Web, Tile Rasterizer, cargo test (Rust) e Terraform validate"
+    echo -e "  3. ${BOLD}Builds Kaniko Paralelos (7 imagens):${RESET} api, web, progress-streamer e os 4 contêineres Lambda"
+    echo -e "  4. ${BOLD}gitops-sync-trigger:${RESET} Comita as tags atualizadas em argo-showcase overlays/${TARGET_ENV}"
     echo ""
 
     if [ "${SKIP_CI}" != "true" ]; then
-        log_info "Applying Argo WorkflowTemplate 'pucmaps-ci-templates'..."
+        log_info "Aplicando WorkflowTemplate 'pucmaps-ci-templates'..."
         kubectl apply -n argo -f "${PUCMAPS_ROOT}/.argo/workflows/pucmaps-ci-templates.yaml"
 
-        log_info "Submitting PUCMaps CI/CD Workflow (target-env=${TARGET_ENV})..."
+        log_info "Submetendo Workflow de CI/CD do PUCMaps (target-env=${TARGET_ENV})..."
         WF_NAME=$(argo submit -n argo "${PUCMAPS_ROOT}/.argo/workflows/ci-cd-pipeline.yaml" \
             -p "target-env=${TARGET_ENV}" \
             -o name)
-        log_ok "Submitted workflow: ${WF_NAME}"
-        log_info "Watch in UI: https://localhost:2746/workflows/argo/${WF_NAME}"
+        log_ok "Workflow submetido: ${WF_NAME}"
+        log_info "Acompanhe na UI: https://$(display_host):2746/workflows/argo/${WF_NAME}"
 
         argo watch -n argo "${WF_NAME}" || true
         kubectl wait -n argo --for=condition=Completed "workflow/${WF_NAME}" --timeout=3600s
         PHASE=$(kubectl get workflow -n argo "${WF_NAME}" -o jsonpath='{.status.phase}')
         if [ "${PHASE}" != "Succeeded" ]; then
-            log_err "Workflow ${WF_NAME} ended in phase '${PHASE}'."
+            log_err "Workflow ${WF_NAME} terminou com status '${PHASE}'."
             exit 1
         fi
-        log_ok "Argo Workflow ${WF_NAME} succeeded!"
+        log_ok "Argo Workflow ${WF_NAME} concluído com sucesso!"
     else
-        log_warn "SKIP_CI=true: Showing latest workflow status instead of submitting a new run."
+        log_warn "SKIP_CI=true: Exibindo o status dos workflows existentes em vez de iniciar um novo build."
         argo list -n argo
     fi
-    pause_step "Step 3 (Argo CD GitOps Delivery)"
+    pause_step "o Passo 3 (Entrega Contínua GitOps no Argo CD)"
 }
 
 # ------------------------------------------------------------------------------
-# Step 3: Continuous Delivery (Argo CD ApplicationSet & Kustomize)
+# Passo 3: Entrega Contínua (ApplicationSet & Kustomize no Argo CD)
 # ------------------------------------------------------------------------------
 step_cd() {
     reset_screen
-    echo -e "${CYAN}${BOLD}[STEP 3/4] Continuous Delivery — Argo CD GitOps (Release Stage)${RESET}\n"
-    echo -e "Argo CD reconciles ${BOLD}argocd/apps/02-pucmaps-applicationset/applicationset-pucmaps.yaml${RESET}:"
-    echo -e "  • Generates ${BOLD}pucmaps-dev${RESET} and ${BOLD}pucmaps-prod${RESET} from Kustomize overlays"
-    echo -e "  • Deploys PostgreSQL/PostGIS, Redis, Ministack (S3/SQS/SNS), OpenTelemetry + Zipkin,"
-    echo -e "    PUCMaps Web/API/Progress-Streamer, and the 4 SQS-bridged Lambda worker pods"
+    echo -e "${CYAN}${BOLD}[PASSO 3/4] Entrega Contínua — GitOps com Argo CD (Etapa de Lançamento)${RESET}\n"
+    echo -e "O Argo CD reconcilia ${BOLD}argocd/apps/02-pucmaps-applicationset/applicationset-pucmaps.yaml${RESET}:"
+    echo -e "  • Gera os ambientes ${BOLD}pucmaps-dev${RESET} e ${BOLD}pucmaps-prod${RESET} a partir dos overlays Kustomize"
+    echo -e "  • Implanta PostgreSQL/PostGIS, Redis, Ministack (S3/SQS/SNS), OpenTelemetry + Zipkin,"
+    echo -e "    PUCMaps Web/API/Progress-Streamer e os 4 pods Lambda com ponte SQS-to-RIE"
     echo ""
 
-    log_info "Applying Argo CD ApplicationSet 'pucmaps-environments'..."
+    log_info "Aplicando ApplicationSet 'pucmaps-environments' no Argo CD..."
     kubectl apply -f "${REPO_ROOT}/argocd/apps/02-pucmaps-applicationset/applicationset-pucmaps.yaml"
 
     sleep 3
@@ -211,36 +211,36 @@ step_cd() {
     wait_for_argocd_app "pucmaps-prod" "pucmaps-prod"
 
     echo ""
-    echo -e "${BLUE}Pods running in pucmaps-dev:${RESET}"
+    echo -e "${BLUE}Pods em execução em pucmaps-dev:${RESET}"
     kubectl get pods -n pucmaps-dev
-    pause_step "Step 4 (Acceptance & Runtime Verification)"
+    pause_step "o Passo 4 (Testes de Aceitação e Verificação em Execução)"
 }
 
 # ------------------------------------------------------------------------------
-# Step 4: Acceptance Tests & Observability Verification
+# Passo 4: Testes de Aceitação e Observabilidade
 # ------------------------------------------------------------------------------
 step_verify() {
     reset_screen
-    echo -e "${CYAN}${BOLD}[STEP 4/4] Acceptance & Runtime Verification${RESET}\n"
+    echo -e "${CYAN}${BOLD}[PASSO 4/4] Testes de Aceitação e Verificação em Execução${RESET}\n"
 
     local pf_addr host_label
     pf_addr=$(detect_pf_address)
     host_label=$(display_host)
-    log_info "Starting port-forwards on ${pf_addr} for pucmaps-dev (Web :4200, Zipkin :9411)..."
+    log_info "Iniciando port-forwards em ${pf_addr} para pucmaps-dev (Web :4200, Zipkin :9411)..."
     pkill -f "kubectl.*port-forward.*(4200|9411)" 2>/dev/null || true
     sleep 1
     nohup kubectl -n pucmaps-dev port-forward --address "${pf_addr}" svc/pucmaps-web 4200:8080 >/tmp/pucmaps-web-pf.log 2>&1 &
     nohup kubectl -n pucmaps-dev port-forward --address "${pf_addr}" svc/pucmaps-zipkin 9411:9411 >/tmp/pucmaps-zipkin-pf.log 2>&1 &
     sleep 3
 
-    log_info "1. Verifying PUCMaps Web + API health..."
+    log_info "1. Verificando saúde do PUCMaps Web + API..."
     curl -fsS -o /dev/null -w "Web HTTP %{http_code}\n" http://127.0.0.1:4200/
     HEALTH_OUT=$(curl -fsS http://127.0.0.1:4200/v1/health)
     echo "API /v1/health: ${HEALTH_OUT}"
-    log_ok "Web and API verified!"
+    log_ok "Web e API verificados!"
 
     echo ""
-    log_info "2. Testing SQS-to-Lambda RIE bridge (sending smoke message to pucmaps-tile-download)..."
+    log_info "2. Testando ponte SQS-to-Lambda RIE (enviando mensagem de teste para pucmaps-tile-download)..."
     kubectl -n pucmaps-dev exec deploy/pucmaps-lambda-asset-downloader -c sqs-bridge -- \
         node -e "
           import('node:crypto').then(async ({ default: crypto }) => {
@@ -267,22 +267,22 @@ step_verify() {
               headers: { 'Content-Type': 'application/x-amz-json-1.0', 'X-Amz-Date': amzDate, 'X-Amz-Target': target, Authorization: 'AWS4-HMAC-SHA256 Credential=test/' + cs + ', SignedHeaders=' + sh + ', Signature=' + sig },
               body
             });
-            console.log('SQS SendMessage status:', res.status);
+            console.log('Status SQS SendMessage:', res.status);
           });
         "
     sleep 3
     kubectl -n pucmaps-dev logs deploy/pucmaps-lambda-asset-downloader -c sqs-bridge --tail=10
 
     echo ""
-    log_info "3. Checking Zipkin traces from pucmaps-api..."
+    log_info "3. Verificando traces da pucmaps-api no Zipkin..."
     curl -fsS http://127.0.0.1:9411/api/v2/services && echo ""
 
     echo ""
     echo -e "${GREEN}══════════════════════════════════════════════════════════════════════${RESET}"
-    echo -e "${GREEN}🎉 PUCMaps Full Showcase Running!${RESET}"
+    echo -e "${GREEN}🎉 Showcase Completo do PUCMaps em Execução!${RESET}"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════════════${RESET}"
     echo -e "  PUCMaps Web (dev): ${CYAN}http://${host_label}:4200${RESET}"
-    echo -e "  Zipkin Traces:     ${CYAN}http://${host_label}:9411${RESET}"
+    echo -e "  Traces Zipkin:     ${CYAN}http://${host_label}:9411${RESET}"
     echo -e "  Argo Workflows:    ${CYAN}https://${host_label}:2746${RESET}"
     echo -e "  Argo CD:           ${CYAN}https://${host_label}:8080${RESET}"
     echo -e "  Gitea:             ${CYAN}http://${host_label}:3030${RESET}"

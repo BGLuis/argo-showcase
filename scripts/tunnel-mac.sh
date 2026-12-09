@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # scripts/tunnel-mac.sh
-# Forwards all showcase dashboards from arch-jhonny to localhost on jao-mac
-# using standard SSH (your ~/.ssh keys) over Tailscale.
+# Encaminha todos os painéis do showcase de arch-jhonny para localhost no jao-mac
+# usando SSH padrão (suas chaves ~/.ssh) sobre a rede Tailscale.
 #
-# Usage (on jao-mac):
-#   bash scripts/tunnel-mac.sh [user@host]
+# Uso (no jao-mac):
+#   bash scripts/tunnel-mac.sh [usuario@host]
 # ==============================================================================
 
 set -euo pipefail
@@ -41,14 +41,14 @@ resolve_remote_host() {
 
 REMOTE_HOST=$(resolve_remote_host "${1:-}")
 
-echo "Opening SSH port-forward tunnel to '${REMOTE_HOST}'..."
+echo "Abrindo túnel SSH de port-forward para '${REMOTE_HOST}'..."
 echo "  Argo CD UI:        https://localhost:8080"
 echo "  Argo Workflows UI: https://localhost:2746"
 echo "  Gitea Git UI:      http://localhost:3030"
 echo "  PUCMaps Web (dev): http://localhost:4200"
-echo "  Zipkin Traces:     http://localhost:9411"
+echo "  Traces Zipkin:     http://localhost:9411"
 echo ""
-echo "Press Ctrl+C to close the tunnel."
+echo "Pressione Ctrl+C para encerrar o túnel."
 
 exec ssh -N \
     -o ExitOnForwardFailure=yes \
